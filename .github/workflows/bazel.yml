@@ -102,17 +102,29 @@ jobs:
     steps:
       - name: Calculate fetch depth
         id: depth
+        shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           FETCH_DEPTH: ${{ inputs.fetch-depth }}
           PR_COMMITS: ${{ github.event.pull_request.commits }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
         run: |
           if [ -n "$FETCH_DEPTH" ]; then
             echo "val=$FETCH_DEPTH" >> "$GITHUB_OUTPUT"
           elif [ -n "$PR_COMMITS" ]; then
             echo "val=$((PR_COMMITS + 2))" >> "$GITHUB_OUTPUT"
+          elif [ -n "$BEFORE_SHA" ]; then
+            if [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+              BASE="trunk"
+            else
+              BASE="$BEFORE_SHA"
+            fi
+            COUNT=$(gh api "repos/${{ github.repository }}/compare/${BASE}...${AFTER_SHA}" --jq '.total_commits')
+            echo "val=$((COUNT + 2))" >> "$GITHUB_OUTPUT"
           else
-            COMMIT_COUNT=$(jq -e '.commits | length // 0' "$GITHUB_EVENT_PATH" 2>/dev/null) || COMMIT_COUNT=0
-            echo "val=$((COMMIT_COUNT + 1))" >> "$GITHUB_OUTPUT"
+            # workflow_dispatch, schedule - no commit range context
+            echo "val=1" >> "$GITHUB_OUTPUT"
           fi
       - name: Checkout source tree
         uses: actions/checkout@v4

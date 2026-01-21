@@ -182,7 +182,7 @@ jobs:
               exit 0
             fi
 
-            COUNT=$(gh api "repos/${{ github.repository }}/compare/${PREV}...HEAD" --jq '.total_commits' 2>/dev/null) || {
+            COUNT=$(gh api "repos/${{ github.repository }}/compare/${PREV}...${{ github.sha }}" --jq '.total_commits' 2>/dev/null) || {
               echo "::warning::Failed to get commit count, using full history"
               echo "depth=0" >> "$GITHUB_OUTPUT"
               exit 0
