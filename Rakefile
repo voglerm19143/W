@@ -1753,49 +1753,48 @@ def affected_targets_with_index(changed_files, index_file)
   puts "Using index: #{index_file}"
   index = JSON.parse(File.read(index_file))
   affected = Set.new
-  test_files = []
 
-  changed_files.each do |filepath|
-    # test just new/updated test files not the whole package
-    if filepath.match?(%r{/(tests?|spec)/})
-      test_files << filepath if File.exist?(filepath)
-      next
-    end
+  test_files, lib_files = changed_files.partition { |f| f.match?(%r{/(tests?|spec)/}) }
 
+  affected.merge!(targets_from_tests(test_files)) unless test_files.empty?
+
+  lib_files.each do |filepath|
     pkg = find_bazel_package(filepath)
-    # ignore files not associated with a bazel package
-    next unless pkg
-
-    # lookup tests that depend on a lib/src package
-    test_targets = index[pkg]
-    if test_targets
-      # dotnet tests depend on java server, but there are no remote tests, so safe to ignore
-      test_targets = test_targets.reject { |t| t.start_with?('//dotnet/') } if filepath.start_with?('java/')
-      affected.merge(test_targets)
-    else
-      # package not in index - query its deps
-      puts "Package not in index, querying deps: //#{pkg}"
-      Bazel.execute('query', ['--output=label'], "kind('.*_test', deps(//#{pkg}:all))") do |out|
-        tests = out.lines.map(&:strip).select { |l| l.start_with?('//') }
-        affected.merge(tests)
-      end
-    end
-  end
-
-  # batch query for all test files at once
-  unless test_files.empty?
-    query = test_files.map { |f|
-      pkg = find_bazel_package(f)
-      "attr(srcs, '#{File.basename(f)}', //#{pkg}:*)"
-    }.join(' + ')
-
-    Bazel.execute('query', ['--output=label'], query) do |out|
-      targets = out.lines.map(&:strip).select { |l| l.start_with?('//') }
-      affected.merge(targets)
-    end
+    affected.merge!(targets_from_lookup(pkg, index, filepath))
   end
 
   affected.to_a
+end
+
+def targets_from_lookup(pkg, index, filepath)
+  # ignore files not associated with bazel package
+  return [] if pkg.nil?
+
+  # generate targets if package not in the index
+  test_targets = index[pkg] || query_package_dep(pkg)
+
+  # dotnet tests depend on java server, but there are no remote tests, so safe to ignore
+  filepath.start_with?('java/') ? test_targets.reject { |t| t.start_with?('//dotnet/') } : test_targets
+end
+
+def query_package_dep(pkg)
+  puts "Package not in index, querying deps: //#{pkg}"
+  Bazel.execute('query', ['--output=label'], "kind('.*_test', deps(//#{pkg}:all))") do |out|
+    out.lines.map(&:strip).select { |l| l.start_with?('//') }
+  end
+end
+
+def targets_from_tests(test_files)
+  test_files.select! { |f| File.exist?(f) }
+
+  query = test_files.map { |f|
+    pkg = find_bazel_package(f) || ''
+    "attr(srcs, '#{File.basename(f)}', //#{pkg}:*)"
+  }.join(' + ')
+
+  Bazel.execute('query', ['--output=label'], query) do |out|
+    out.lines.map(&:strip).select { |l| l.start_with?('//') }
+  end
 end
 
 def affected_targets_fallback(changed_files)
