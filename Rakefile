@@ -13,6 +13,7 @@ require 'fileutils'
 require 'open-uri'
 require 'git'
 require 'find'
+require 'set'
 
 Rake.application.instance_variable_set(:@name, 'go')
 orig_verbose = verbose
@@ -1751,6 +1752,7 @@ end
 def affected_targets_with_index(changed_files, index_file)
   puts "Using index: #{index_file}"
   index = JSON.parse(File.read(index_file))
+  puts RUBY_ENGINE_VERSION
   affected = Set.new
 
   changed_files.each do |filepath|
