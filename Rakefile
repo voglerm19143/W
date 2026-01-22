@@ -174,6 +174,24 @@ task :update_manager do |_task, _arguments|
   @git.add('common/selenium_manager.bzl')
 end
 
+# Ruby and Rust are automatically updated as part of version bumps in a separate step
+desc 'Update dependencies for the release'
+task :release_update do |_task, _arguments|
+  Rake::Task[:update_multitool].invoke
+  Rake::Task['java:update'].invoke
+  Rake::Task['node:update'].invoke
+end
+
+desc 'Update multitool binaries to latest releases'
+task :update_multitool do |_task, _arguments|
+  puts 'Updating multitool binary versions'
+  Dir.chdir(File.dirname(__FILE__)) do
+    system('python3', 'scripts/update_multitool_binaries.py') || raise('Failed to update multitool binaries')
+  end
+
+  @git.add('multitool.lock.json')
+end
+
 task all: [
   :'selenium-java',
   '//java/test/org/openqa/selenium/environment:webserver'
