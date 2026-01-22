@@ -1752,17 +1752,47 @@ end
 def affected_targets_with_index(changed_files, index_file)
   puts "Using index: #{index_file}"
   index = JSON.parse(File.read(index_file))
-  puts RUBY_ENGINE_VERSION
   affected = Set.new
+  test_files = []
 
   changed_files.each do |filepath|
-    pkg = find_bazel_package(filepath)
-    next unless pkg && index[pkg]
+    # test just new/updated test files not the whole package
+    if filepath.match?(%r{/(tests?|spec)/})
+      test_files << filepath if File.exist?(filepath)
+      next
+    end
 
-    tests = index[pkg]
-    # dotnet tests depend on java server, but they have no remote tests so should be ignored
-    tests = tests.reject { |t| t.start_with?('//dotnet/') } if filepath.start_with?('java/')
-    affected.merge(tests)
+    pkg = find_bazel_package(filepath)
+    # ignore files not associated with a bazel package
+    next unless pkg
+
+    # lookup tests that depend on a lib/src package
+    test_targets = index[pkg]
+    if test_targets
+      # dotnet tests depend on java server, but there are no remote tests, so safe to ignore
+      test_targets = test_targets.reject { |t| t.start_with?('//dotnet/') } if filepath.start_with?('java/')
+      affected.merge(test_targets)
+    else
+      # package not in index - query its deps
+      puts "Package not in index, querying deps: //#{pkg}"
+      Bazel.execute('query', ['--output=label'], "kind('.*_test', deps(//#{pkg}:all))") do |out|
+        tests = out.lines.map(&:strip).select { |l| l.start_with?('//') }
+        affected.merge(tests)
+      end
+    end
+  end
+
+  # batch query for all test files at once
+  unless test_files.empty?
+    query = test_files.map { |f|
+      pkg = find_bazel_package(f)
+      "attr(srcs, '#{File.basename(f)}', //#{pkg}:*)"
+    }.join(' + ')
+
+    Bazel.execute('query', ['--output=label'], query) do |out|
+      targets = out.lines.map(&:strip).select { |l| l.start_with?('//') }
+      affected.merge(targets)
+    end
   end
 
   affected.to_a
